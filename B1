@@ -1,0 +1,344 @@
+pip install opencv-python matplotlib
+python image_pyramid.py
+
+1.
+import cv2
+import matplotlib.pyplot as plt
+img = cv2.imread("images/cat.jpg")
+if img is None:
+    raise FileNotFoundError(
+        "Place sample.jpg inside the images folder"
+    )
+img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+pyramid = [img]
+for i in range(3):
+    pyramid.append(cv2.pyrDown(pyramid[-1]))
+plt.figure(figsize=(12, 8))
+for i, image in enumerate(pyramid):
+    plt.subplot(2, 2, i + 1)
+    plt.imshow(image)
+    plt.title(
+        f"Level {i}: {image.shape[1]} x {image.shape[0]}"
+    )
+    plt.axis("off")
+plt.tight_layout()
+plt.show()
+
+2. 
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+img = cv2.imread("images/cat.jpg", cv2.IMREAD_GRAYSCALE)
+if img is None:
+    raise FileNotFoundError("Image not found in images folder")
+h, w = img.shape
+img = cv2.resize(img, (w - w % 2, h - h % 2))
+result = cv2.cvtColor(img, cv2.COLOR_GRAY2BGR)
+THRESHOLD = 12
+MIN_SIZE = 16
+def quadtree(x, y, w, h):
+    region = img[y:y+h, x:x+w]
+    variation = float(np.std(region))
+    if variation <= THRESHOLD or w <= MIN_SIZE or h <= MIN_SIZE:
+        cv2.rectangle(result, (x, y), (x+w-1, y+h-1), (0, 255, 0), 1)
+        return
+    hw, hh = w // 2, h // 2
+    quadtree(x, y, hw, hh)
+    quadtree(x + hw, y, w - hw, hh)
+    quadtree(x, y + hh, hw, h - hh)
+    quadtree(x + hw, y + hh, w - hw, h - hh)
+quadtree(0, 0, img.shape[1], img.shape[0])
+plt.figure(figsize=(10, 5))
+plt.subplot(1, 2, 1)
+plt.imshow(img, cmap="gray")
+plt.title("Original Image")
+plt.axis("off")
+plt.subplot(1, 2, 2)
+plt.imshow(cv2.cvtColor(result, cv2.COLOR_BGR2RGB))
+plt.title("Quadtree Representation")
+plt.axis("off")
+plt.tight_layout()
+plt.show()
+
+3.
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+img = cv2.imread("images/cat.jpg")
+if img is None:
+    raise FileNotFoundError("Image not found")
+img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+h, w = img.shape[:2]
+M = cv2.getRotationMatrix2D((w//2, h//2), 30, 1)
+rotation = cv2.warpAffine(img, M, (w, h))
+scale = cv2.resize(img, None, fx=0.5, fy=0.5)
+M = np.float32([[1, 0.3, 0], [0.2, 1, 0]])
+skew = cv2.warpAffine(img, M, (w, h))
+src = np.float32([[0,0], [w-1,0], [0,h-1]])
+dst = np.float32([[50,30], [w-50,50], [30,h-30]])
+M = cv2.getAffineTransform(src, dst)
+affine = cv2.warpAffine(img, M, (w,h))
+src = np.float32([[0,0], [w-1,0], [0,h-1], [w-1,h-1]])
+dst = np.float32([[20,20], [w-20,40],
+                  [40,h-20], [w-40,h-40]])
+A = np.array([[1,x,y,x*y] for x,y in src])
+sx = np.linalg.solve(A, dst[:,0])
+sy = np.linalg.solve(A, dst[:,1])
+y, x = np.indices((h,w), dtype=np.float32)
+X, Y = x.ravel(), y.ravel()
+u, v = X.copy(), Y.copy()
+for _ in range(10):
+    xp = sx[0]+sx[1]*u+sx[2]*v+sx[3]*u*v
+    yp = sy[0]+sy[1]*u+sy[2]*v+sy[3]*u*v
+
+    a, b = sx[1]+sx[3]*v, sx[2]+sx[3]*u
+    c, d = sy[1]+sy[3]*v, sy[2]+sy[3]*u
+    det = a*d-b*c
+    valid = np.abs(det)>1e-6
+
+    dx, dy = np.zeros_like(u), np.zeros_like(v)
+    dx[valid] = ((xp-X)*d-(yp-Y)*b)[valid]/det[valid]
+    dy[valid] = ((yp-Y)*a-(xp-X)*c)[valid]/det[valid]
+    u -= dx
+    v -= dy
+
+bilinear = cv2.remap(img, u.reshape(h,w).astype(np.float32),
+                     v.reshape(h,w).astype(np.float32),
+                     cv2.INTER_LINEAR)
+
+# Display all results
+images = [img, rotation, scale, skew, affine, bilinear]
+titles = ["Original", "Rotation", "Scaling",
+          "Skewing", "Affine", "Bilinear"]
+
+plt.figure(figsize=(12,8))
+for i in range(6):
+    plt.subplot(2,3,i+1)
+    plt.imshow(images[i])
+    plt.title(titles[i])
+    plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+
+4. pip install ultralytics opencv-python matplotlib
+
+from ultralytics import YOLO
+import cv2
+import matplotlib.pyplot as plt
+
+# Load YOLOv8 model
+model = YOLO("yolov8n.pt")
+
+# Read image
+img = cv2.imread("images/cat.jpg")
+if img is None:
+    raise FileNotFoundError("Image not found")
+
+# Detect objects
+results = model(img, conf=0.5)
+
+# Draw bounding boxes
+for r in results:
+    for box in r.boxes:
+        x1, y1, x2, y2 = map(int, box.xyxy[0])
+        conf = float(box.conf[0])
+        cls = int(box.cls[0])
+        label = model.names[cls]
+
+        print(label, conf)
+
+        cv2.rectangle(img, (x1,y1), (x2,y2), (0,255,0), 2)
+        cv2.putText(img, label, (x1,y1-10),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                    (0,255,0), 2)
+
+print("Total objects:", len(results[0].boxes))
+
+# Display result
+plt.imshow(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+plt.title("YOLOv8 Object Detection")
+plt.axis("off")
+plt.show()
+
+# Save output
+cv2.imwrite("output.jpg", img)
+
+
+5. 
+
+import cv2
+import numpy as np
+import glob
+import matplotlib.pyplot as plt
+
+# Read image sequence
+files = sorted(glob.glob("frames/frame_*.png"))
+frames = [cv2.imread(f, 0) for f in files]
+
+if len(frames) < 2 or any(f is None for f in frames):
+    raise FileNotFoundError("Check images inside frames folder")
+
+# Make all frames same size
+h, w = frames[0].shape
+frames = [cv2.resize(f, (w, h)) for f in frames]
+
+T = 25
+results = []
+
+for t in range(1, len(frames)):
+    prev = cv2.GaussianBlur(frames[t-1], (5,5), 0)
+    curr = cv2.GaussianBlur(frames[t], (5,5), 0)
+
+    # Canny edges
+    edges = cv2.Canny(curr, 50, 150)
+
+    # Frame difference
+    diff = cv2.absdiff(curr, prev)
+    _, motion = cv2.threshold(diff, T, 255, cv2.THRESH_BINARY)
+
+    # Moving edges
+    motion = cv2.dilate(motion, np.ones((3,3), np.uint8))
+    moving = cv2.bitwise_and(edges, motion)
+
+    print("Frame", t, "Moving edges:", cv2.countNonZero(moving))
+
+    # Highlight moving edges in red
+    out = cv2.cvtColor(frames[t], cv2.COLOR_GRAY2BGR)
+    out[moving > 0] = (0, 0, 255)
+
+    results.append((frames[t], edges, motion, moving, out))
+
+# Display results
+titles = ["Frame", "Canny Edges", "Difference",
+          "Moving Edges", "Overlay"]
+
+plt.figure(figsize=(15, 3*len(results)))
+
+for r, imgs in enumerate(results):
+    for c, im in enumerate(imgs):
+        plt.subplot(len(results), 5, r*5+c+1)
+
+        if c == 4:
+            plt.imshow(cv2.cvtColor(im, cv2.COLOR_BGR2RGB))
+        else:
+            plt.imshow(im, cmap="gray")
+
+        plt.title(titles[c])
+        plt.axis("off")
+
+plt.tight_layout()
+plt.savefig("moving_edges_output.png", dpi=80)
+plt.show()
+
+
+6. pip install deepface opencv-python matplotlib
+
+from pathlib import Path
+import cv2
+import numpy as np
+import matplotlib.pyplot as plt
+from PIL import Image
+from deepface import DeepFace
+
+# Image paths
+BASE = Path("images")
+IMG1 = BASE / "person.jpg"
+IMG2 = BASE / "person2.jpg"
+
+# Check image files
+if not IMG1.is_file() or not IMG2.is_file():
+    raise FileNotFoundError("Images not found in images folder")
+
+# Read images
+try:
+    image1 = Image.open(IMG1).convert("RGB")
+    image2 = Image.open(IMG2).convert("RGB")
+except Exception as e:
+    raise ValueError("Please save both images as valid JPG files.") from e
+
+# Convert images to OpenCV format
+img1 = cv2.cvtColor(np.array(image1), cv2.COLOR_RGB2BGR)
+img2 = cv2.cvtColor(np.array(image2), cv2.COLOR_RGB2BGR)
+
+# Face detection
+faces1 = DeepFace.extract_faces(
+    img_path=img1,
+    detector_backend="opencv",
+    enforce_detection=False
+)
+
+faces2 = DeepFace.extract_faces(
+    img_path=img2,
+    detector_backend="opencv",
+    enforce_detection=False
+)
+
+# Count detected faces
+count1 = sum(1 for f in faces1 if f["confidence"] > 0)
+count2 = sum(1 for f in faces2 if f["confidence"] > 0)
+
+# Face verification
+result = DeepFace.verify(
+    img1_path=img1,
+    img2_path=img2,
+    model_name="Facenet",
+    detector_backend="opencv",
+    enforce_detection=True
+)
+
+# Display output
+print("Faces in Image 1:", count1)
+print("Faces in Image 2:", count2)
+
+if result["verified"]:
+    print("Recognition Result: Same Person")
+else:
+    print("Recognition Result: Different Persons")
+
+print("Face Distance:", round(result["distance"], 4))
+
+# Draw green rectangles around detected faces
+def draw_faces(image, faces):
+    output = image.copy()
+
+    for face in faces:
+        area = face["facial_area"]
+
+        x = area["x"]
+        y = area["y"]
+        w = area["w"]
+        h = area["h"]
+
+        cv2.rectangle(
+            output,
+            (x, y),
+            (x + w, y + h),
+            (0, 255, 0),
+            2
+        )
+
+    return cv2.cvtColor(output, cv2.COLOR_BGR2RGB)
+
+
+# Display face detection results
+display1 = draw_faces(img1, faces1)
+display2 = draw_faces(img2, faces2)
+
+plt.figure(figsize=(10, 5))
+
+plt.subplot(1, 2, 1)
+plt.imshow(display1)
+plt.title("Face Detection - Image 1")
+plt.axis("off")
+
+plt.subplot(1, 2, 2)
+plt.imshow(display2)
+plt.title("Face Detection - Image 2")
+plt.axis("off")
+
+plt.tight_layout()
+plt.show()
+
+
